@@ -1,0 +1,5 @@
+services:
+  edge-vision-api:
+    build: .
+    ports:
+      - "8000:8000"
