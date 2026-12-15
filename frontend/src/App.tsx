@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState } from "react";
+import { Activity, AlertTriangle, Camera, Cpu, Play } from "lucide-react";
+
+interface Box {
+  label: string;
+  confidence: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface BenchmarkStats {
+  memory_reduction_pct: number;
+  top1_agreement_pct: number;
+  fp32: { p50_ms: number; p95_ms: number; fps: number };
+  int8: { p50_ms: number; p95_ms: number; fps: number };
+}
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [precision, setPrecision] = useState<"int8" | "fp32">("int8");
+  const [boxes, setBoxes] = useState<Box[]>([]);
+  const [fps, setFps] = useState(0);
+  const [psi, setPsi] = useState(0);
+  const [driftAlert, setDriftAlert] = useState(false);
+  const [bench, setBench] = useState<BenchmarkStats | null>(null);
+  const [driftLog, setDriftLog] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch("/api/v1/benchmark")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setBench(d))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#090d16";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#1e293b";
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+    for (const b of boxes) {
+      ctx.strokeStyle = "#10b981";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = "#10b981";
+      ctx.font = "12px monospace";
+      ctx.fillText(`${b.label} (${Math.round(b.confidence * 100)}%)`, b.x, Math.max(18, b.y - 6));
+    }
+  }, [boxes]);
+
+  const sendSampleFrame = async () => {
+    const features = Array.from({ length: 256 }, () => (Math.random() - 0.5) * 0.8);
+    const res = await fetch("/api/v1/infer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ features, precision }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setBoxes(d.boxes ?? []);
+      setFps(Math.round(1000 / Math.max(0.001, d.latency_ms)));
+      setPsi(d.drift?.psi ?? 0);
+      setDriftAlert(Boolean(d.drift?.drift_detected));
+    }
+  };
+
+  const simulateDrift = async () => {
+    const confidences = Array.from({ length: 25 }, () => 0.28);
+    const res = await fetch("/api/v1/drift/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confidences }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setPsi(d.drift?.psi ?? 0);
+      setDriftAlert(Boolean(d.drift?.drift_detected));
+      if (d.retrain?.markdown_report) {
+        setDriftLog((prev) => [d.retrain.markdown_report, ...prev]);
+      }
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 p-6 text-slate-100">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/5 p-5">
+          <div className="flex items-center gap-3">
+            <Camera className="h-7 w-7 text-emerald-400" />
+            <div>
+              <h1 className="text-xl font-bold">Edge Vision MLOps</h1>
+              <p className="text-xs text-slate-400">
+                FP32 vs. INT8 Telemetry · PSI &amp; ADWIN Drift Watchdog · Automated LoRA Retraining
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2 text-xs">
+            <span className="rounded-lg bg-emerald-500/15 px-3 py-1.5 text-emerald-300">FPS: {fps}</span>
+            <span className="rounded-lg bg-indigo-500/15 px-3 py-1.5 text-indigo-300">PSI: {psi}</span>
+            <span
+              className={`rounded-lg px-3 py-1.5 ${
+                driftAlert ? "bg-rose-500/20 text-rose-300" : "bg-white/10 text-slate-300"
+              }`}
+            >
+              {driftAlert ? "DRIFT ALERT" : "In-Distribution"}
+            </span>
+          </div>
+        </header>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-emerald-300">Bounding-Box Overlay Canvas</h2>
+              <select
+                value={precision}
+                onChange={(e) => setPrecision(e.target.value as "int8" | "fp32")}
+                className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1 text-xs"
+              >
+                <option value="int8">INT8 Quantized</option>
+                <option value="fp32">FP32 Baseline</option>
+              </select>
+            </div>
+            <canvas ref={canvasRef} width={420} height={200} className="w-full rounded-xl border border-white/10" />
+            <div className="flex gap-2">
+              <button
+                onClick={sendSampleFrame}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950"
+              >
+                <Play className="h-3.5 w-3.5" /> Stream Frame
+              </button>
+              <button
+                onClick={simulateDrift}
+                className="flex items-center gap-1.5 rounded-xl bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/40"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" /> Simulate Concept Drift
+              </button>
+            </div>
+          </section>
+
+          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-indigo-300">
+              <Cpu className="h-4 w-4" /> FP32 vs. INT8 Profiler
+            </h2>
+            {bench ? (
+              <div className="space-y-2 text-xs">
+                <p>Memory Reduction: <strong className="text-emerald-400">{bench.memory_reduction_pct}%</strong></p>
+                <p>Top-1 Agreement: <strong className="text-emerald-400">{bench.top1_agreement_pct}%</strong></p>
+                <p>FP32 p50: {bench.fp32.p50_ms} ms · {bench.fp32.fps} FPS</p>
+                <p>INT8 p50: {bench.int8.p50_ms} ms · {bench.int8.fps} FPS</p>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">Connect backend on :8000 to view live profiler metrics.</p>
+            )}
+            <h3 className="pt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+              <Activity className="h-3.5 w-3.5" /> Drift &amp; Retrain Console
+            </h3>
+            {driftLog.map((entry, idx) => (
+              <pre key={idx} className="overflow-x-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-300">
+                {entry}
+              </pre>
+            ))}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

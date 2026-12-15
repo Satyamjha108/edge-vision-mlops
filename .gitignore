@@ -4,5 +4,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+node_modules/
+dist/
+tsconfig.tsbuildinfo
 .env
 .DS_Store
