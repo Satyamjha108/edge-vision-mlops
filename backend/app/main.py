@@ -8,10 +8,12 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from app.drift import StreamGuardWatchdog
+from app.production_middleware import install_production_middleware
 from app.retrain import trigger_automated_retraining
 from app.vision import EdgeDefectModel, benchmark_fp32_vs_int8
 
 app = FastAPI(title="Edge Vision MLOps Platform", version="1.0.0")
+install_production_middleware(app, metrics_path="/api/metrics")
 
 model = EdgeDefectModel()
 watchdog = StreamGuardWatchdog()
