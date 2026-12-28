@@ -3,9 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Edge Vision MLOps — Live Telemetry &amp; Drift Dashboard</title>
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      (function () {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var key = "edge-vision-theme-v1";
+        try {
+          var saved = localStorage.getItem(key);
+          if (saved === "light" || saved === "dark") {
+            if (meta) meta.content = saved;
+            document.documentElement.dataset.theme = saved;
+          } else if (meta) {
+            meta.content = "light dark";
+          }
+        } catch (e) {
+          if (meta) meta.content = "light dark";
+        }
+      })();
+    </script>
+    <title>Edge Vision MLOps | Live Telemetry and Drift Console</title>
+    <meta
+      name="description"
+      content="Real-time FP32 vs. INT8 edge vision profiler, PSI and ADWIN concept-drift watchdog, and automated LoRA INT8 retraining console."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
